@@ -7,8 +7,10 @@ export default defineConfig({
     lib: {
       entry: resolve(__dirname, 'src/lib/main.ts'),
       name: 'YouTubeLazyLoad',
-      formats: ['es', 'umd'],
-      fileName: (format) => `youtube-lazy-load.${format}.js`,
+      // umd: navegador/CDN (precisa ser .js, o jsDelivr serve .cjs como application/node)
+      // cjs: require() no Node; com "type": "module", um .js seria tratado como ESM
+      formats: ['es', 'umd', 'cjs'],
+      fileName: (format) => format === 'cjs' ? 'youtube-lazy-load.cjs' : `youtube-lazy-load.${format}.js`,
     },
     // sourcemap: true,
     minify: true,

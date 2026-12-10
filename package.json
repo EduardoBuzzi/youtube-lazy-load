@@ -4,14 +4,16 @@
   "version": "1.0.0",
   "type": "module",
   "description": "Uma biblioteca leve e de alta performance para carregar vídeos do YouTube sob demanda, melhorando a velocidade de carregamento da página.",
-  "main": "./dist/youtube-lazy-load.umd.js",
+  "main": "./dist/youtube-lazy-load.cjs",
   "module": "./dist/youtube-lazy-load.es.js",
   "types": "./dist/main.d.ts",
   "exports": {
     ".": {
+      "types": "./dist/main.d.ts",
       "import": "./dist/youtube-lazy-load.es.js",
-      "require": "./dist/youtube-lazy-load.umd.js"
-    }
+      "require": "./dist/youtube-lazy-load.cjs"
+    },
+    "./style.css": "./dist/youtube-lazy-load.css"
   },
   "files": [
     "dist"
@@ -26,9 +28,6 @@
     "typescript": "~5.8.3",
     "vite": "^7.1.2",
     "vite-plugin-dts": "^4.5.4"
-  },
-  "dependencies": {
-    "path": "^0.12.7"
   },
   "keywords": [
     "youtube",

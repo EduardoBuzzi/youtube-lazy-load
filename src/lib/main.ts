@@ -9,7 +9,9 @@ interface YouTubeEmbedOptions {
 }
 
 export class YouTubeLazyLoad {
-  private static embedCache = new Map<HTMLElement, YouTubeLazyLoad>();
+  // WeakMap: elementos removidos da página podem ser coletados pelo GC
+  private static embedCache = new WeakMap<HTMLElement, YouTubeLazyLoad>();
+  private static hasPreconnected = false;
   private element: HTMLElement;
   private videoId: string;
   private autoplay: boolean;
@@ -19,6 +21,7 @@ export class YouTubeLazyLoad {
   private isLoading = false;
   private playColor?: string;
   private static config: Required<YouTubeEmbedOptions>;
+  private static domObserver?: MutationObserver;
 
   private constructor(element: HTMLElement) {
     this.element = element;
@@ -56,21 +59,45 @@ export class YouTubeLazyLoad {
 
     this.config = { ...defaultConfig, ...options };
 
-    const embeds = document.querySelectorAll<HTMLElement>(this.config.selector);
+    const start = () => {
+      this.initElements(document);
+
+      // Observa por novos elementos adicionados dinamicamente
+      this.observeDOM();
+    };
+
+    // Se chamado antes do fim do parse (ex.: no <head>), document.body ainda não existe
+    if (document.readyState === 'loading') {
+      document.addEventListener('DOMContentLoaded', start, { once: true });
+    } else {
+      start();
+    }
+  }
+
+  /**
+   * Inicializa os elementos que correspondem ao seletor dentro de `root`,
+   * usando a configuração já definida em `init`. Elementos já inicializados
+   * são ignorados.
+   */
+  private static initElements(root: ParentNode): void {
+    const embeds: HTMLElement[] = [];
+    if (root instanceof HTMLElement && root.matches(this.config.selector)) {
+      embeds.push(root);
+    }
+    embeds.push(...Array.from(root.querySelectorAll<HTMLElement>(this.config.selector)));
+
     embeds.forEach(embed => {
       if (!this.embedCache.has(embed)) {
         this.embedCache.set(embed, new YouTubeLazyLoad(embed));
       }
     });
-
-    // Observa por novos elementos adicionados dinamicamente
-    this.observeDOM();
   }
 
   private init(): void {
     this.element.classList.add('youtube-embed');
     this.createDOMStructure();
     this.loadThumbnail();
+    this.setupAccessibility();
     this.setupEventListeners();
     this.setupAutoplay();
     this.addIndicators();
@@ -90,16 +117,20 @@ export class YouTubeLazyLoad {
   }
 
   private loadThumbnail(): void {
-    const thumbnailUrl = `https://img.youtube.com/vi/${this.videoId}/${YouTubeLazyLoad.config.thumbnailQuality}.jpg`;
+    const videoId = encodeURIComponent(this.videoId);
+    const thumbnailUrl = `https://img.youtube.com/vi/${videoId}/${YouTubeLazyLoad.config.thumbnailQuality}.jpg`;
     const img = new Image();
 
     img.className = 'youtube-embed__thumbnail';
     img.alt = `Thumbnail for YouTube video ${this.videoId}`;
     img.loading = 'lazy';
 
+    // Tenta o fallback uma única vez, para não entrar em loop se ele também falhar
+    let triedFallback = false;
     img.onerror = () => {
-      if (YouTubeLazyLoad.config.thumbnailQuality === 'maxresdefault') {
-        img.src = `https://img.youtube.com/vi/${this.videoId}/sddefault.jpg`;
+      if (!triedFallback && YouTubeLazyLoad.config.thumbnailQuality === 'maxresdefault') {
+        triedFallback = true;
+        img.src = `https://img.youtube.com/vi/${videoId}/sddefault.jpg`;
       }
     };
     
@@ -108,12 +139,35 @@ export class YouTubeLazyLoad {
     content?.insertBefore(img, content.firstChild);
   }
 
+  private setupAccessibility(): void {
+    if (this.autoplay) return;
+
+    this.element.setAttribute('role', 'button');
+    this.element.setAttribute('tabindex', '0');
+    this.element.setAttribute('aria-label', `Play YouTube video ${this.videoId}`);
+  }
+
+  private removeAccessibility(): void {
+    this.element.removeAttribute('role');
+    this.element.removeAttribute('tabindex');
+    this.element.removeAttribute('aria-label');
+  }
+
   private setupEventListeners(): void {
     if (!this.autoplay) {
       this.element.addEventListener('click', this.loadVideo, { once: true });
+      this.element.addEventListener('keydown', this.handleKeydown);
+      this.element.addEventListener('focus', this.preconnect, { once: true });
     }
     this.element.addEventListener('mouseenter', this.preconnect, { once: true });
   }
+
+  private handleKeydown = (event: KeyboardEvent): void => {
+    if (event.key === 'Enter' || event.key === ' ') {
+      event.preventDefault(); // evita a rolagem da página com Espaço
+      this.loadVideo();
+    }
+  };
 
   private setupAutoplay(): void {
     if (!this.autoplay) return;
@@ -141,6 +195,10 @@ export class YouTubeLazyLoad {
   }
 
   private preconnect = (): void => {
+    // Um único conjunto de preconnects por página, não um por vídeo
+    if (YouTubeLazyLoad.hasPreconnected) return;
+    YouTubeLazyLoad.hasPreconnected = true;
+
     const urls = [
       'https://www.youtube-nocookie.com',
       'https://www.google.com',
@@ -160,6 +218,8 @@ export class YouTubeLazyLoad {
 
     this.isLoading = true;
     this.element.classList.add('youtube-embed--loading');
+    this.element.removeEventListener('click', this.loadVideo);
+    this.element.removeEventListener('keydown', this.handleKeydown);
 
     const iframe = this.createIframe();
     const content = this.element.querySelector('.youtube-embed__content');
@@ -175,6 +235,8 @@ export class YouTubeLazyLoad {
 
       thumbnail?.remove();
       playButton?.remove();
+      // O iframe passa a ser o elemento interativo
+      this.removeAccessibility();
     };
 
     content?.appendChild(iframe);
@@ -191,7 +253,7 @@ export class YouTubeLazyLoad {
       params.set('playlist', this.videoId);
     }
 
-    iframe.src = `https://www.youtube-nocookie.com/embed/${this.videoId}?${params.toString()}`;
+    iframe.src = `https://www.youtube-nocookie.com/embed/${encodeURIComponent(this.videoId)}?${params.toString()}`;
     iframe.title = `YouTube video player - ${this.videoId}`;
     iframe.frameBorder = '0';
     iframe.allow = 'accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share';
@@ -207,25 +269,29 @@ export class YouTubeLazyLoad {
   }
 
   private static observeDOM(): void {
-    if (!('MutationObserver' in window)) return;
+    // Um único observer, mesmo que init seja chamado mais de uma vez
+    if (this.domObserver || !('MutationObserver' in window)) return;
 
-    const observer = new MutationObserver((mutations) => {
+    this.domObserver = new MutationObserver((mutations) => {
       for (const mutation of mutations) {
         if (mutation.type === 'childList') {
           mutation.addedNodes.forEach(node => {
-            if (node.nodeType === 1 && (node as HTMLElement).matches(this.config.selector)) {
-              this.init();
+            if (node instanceof HTMLElement) {
+              // Reutiliza a configuração atual em vez de chamar init() sem argumentos
+              this.initElements(node);
             }
           });
         }
       }
     });
 
-    observer.observe(document.body, { childList: true, subtree: true });
+    this.domObserver.observe(document.body, { childList: true, subtree: true });
   }
 }
 
 if (typeof window !== 'undefined') {
   (window as any).YouTubeLazyLoad = YouTubeLazyLoad;
-  document.addEventListener('DOMContentLoaded', () => YouTubeLazyLoad.init());
+  // init() espera o DOMContentLoaded se necessário; se o script carregar depois
+  // (async, injetado por tag manager), inicializa na hora
+  YouTubeLazyLoad.init();
 }

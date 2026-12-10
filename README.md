@@ -12,18 +12,27 @@ A lightweight, high-performance, dependency-free TypeScript library to lazy-load
 
 ## Installation
 
-Initially, you can download the files located in the `dist` folder after running the build command (`npm run build`). You will need `youtube-lazy-load.umd.js` and `style.css`.
+### Via CDN (jsDelivr)
 
-Import them into your page like this:
+The easiest way is to load the files from jsDelivr. Always pin a fixed version (`@1.0.0`) so your page doesn't change when new versions are released:
 
 ```html
 <!-- 1. Add the stylesheet to your <head> -->
-<link rel="stylesheet" href="/path/to/dist/style.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/EduardoBuzzi/youtube-lazy-load@1.0.0/dist/youtube-lazy-load.css">
 
 <!-- 2. Add the script before your closing </body> tag -->
-<script src="/path/to/dist/youtube-lazy-load.umd.js"></script>
+<script src="https://cdn.jsdelivr.net/gh/EduardoBuzzi/youtube-lazy-load@1.0.0/dist/youtube-lazy-load.umd.js"></script>
 
 <!-- The library will initialize automatically when loaded this way. -->
+```
+
+### Self-hosted
+
+You can also download the files located in the `dist` folder (or generate them with `npm run build`). You will need `youtube-lazy-load.umd.js` and `youtube-lazy-load.css`:
+
+```html
+<link rel="stylesheet" href="/path/to/dist/youtube-lazy-load.css">
+<script src="/path/to/dist/youtube-lazy-load.umd.js"></script>
 ```
 
 Alternatively, you can copy the contents of the JS file and place them inside a `<script>` tag in your HTML. The library will be available in the global window context as `YouTubeLazyLoad`.
@@ -51,6 +60,16 @@ You can control the player's behavior by adding `data-*` attributes to the `<div
 | `data-loop` | Boolean | `false` | If `true`, the video will loop continuously. |
 | `data-muted` | Boolean | `false` | If `true`, the video will start without sound. This is required for autoplay to work in most browsers. |
 | `data-play-color` | String | (Optional) | Specify the color of the play button on hover. The format is any valid CSS color value, such as `#ff0000` or `rgb(255, 0, 0)`. |
+
+Boolean attributes are only enabled with the exact value `"true"`; any other value (or omitting the attribute) means `false`.
+
+- **`data-video-id`**: the ID from the video URL, e.g. `M7lc1UVf-VE` in `https://www.youtube.com/watch?v=M7lc1UVf-VE`. Without it, the element is skipped and an error is logged to the console.
+- **`data-autoplay`**: instead of waiting for a click, the player is loaded as soon as the element enters the viewport.
+- **`data-loop`**: the video restarts when it ends.
+- **`data-muted`**: the player starts muted. Browsers usually block autoplay with sound, so combine it with `data-autoplay="true"`.
+- **`data-play-color`**: sets the `--play-color` CSS variable, used as the play button color on hover (default: red).
+
+Elements added to the page after load (e.g. by a framework or AJAX) are detected and initialized automatically with the same configuration passed to `init`. Each element is initialized only once.
 
 ### Example: Autoplay & Loop
 
